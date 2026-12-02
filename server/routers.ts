@@ -3,6 +3,7 @@
 
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { sql } from "drizzle-orm";
 import {
   router,
   publicProcedure,
@@ -62,12 +63,12 @@ const authRouter = router({
   register: publicProcedure
     .input(
       z.object({
-        name: z.string().min(2),
-        username: z.string().min(3).max(50).regex(/^[a-zA-Z0-9_.-]+$/),
-        email: z.string().email().optional(),
+        name: z.string().trim().min(2).max(120),
+        username: z.string().trim().toLowerCase().min(3).max(50).regex(/^[a-z0-9_.-]+$/),
+        email: z.string().trim().email().optional(),
         password: z.string().min(8).max(128),
         role: z.enum(["coach", "trainee"]),
-        phone: z.string().optional(),
+        phone: z.string().trim().max(50).optional(),
       })
     )
     .mutation(async ({ input, ctx }) => {
@@ -97,15 +98,16 @@ const authRouter = router({
   login: publicProcedure
     .input(
       z.object({
-        identifier: z.string().min(1),
+        identifier: z.string().trim().min(1).max(320),
         password: z.string().min(1),
       })
     )
     .mutation(async ({ input, ctx }) => {
-      const isEmail = input.identifier.includes("@");
+      const identifier = input.identifier.trim();
+      const isEmail = identifier.includes("@");
       const user = isEmail
-        ? await getUserByEmail(input.identifier)
-        : await getUserByUsername(input.identifier);
+        ? await getUserByEmail(identifier)
+        : await getUserByUsername(identifier);
       if (!user || !user.passwordHash) {
         throw new TRPCError({ code: "UNAUTHORIZED", message: "Неверный логин или пароль" });
       }
@@ -197,7 +199,7 @@ const coachRouter = router({
     .input(
       z.object({
         traineeId: z.number(),
-        days: z.number().default(30),
+        days: z.number().int().min(1).max(365).default(30),
       })
     )
     .query(async ({ ctx, input }) => {
@@ -366,7 +368,7 @@ const traineeRouter = router({
               z.object({
                 set: z.number().int().min(1).max(100),
                 weight: z.number().min(0).max(2000),
-                reps: z.number().int().min(0).max(1000),
+                reps: z.number().int().min(1).max(1000),
                 isWarmup: z.boolean().optional(),
               })
             ).min(1).max(100),
@@ -533,10 +535,7 @@ const healthRouter = router({
     try {
       const db = await getDb();
       if (db) {
-        await db.execute?.(
-          // Простая проверка доступности
-          undefined as any
-        );
+        await db.execute(sql`SELECT 1`);
       }
       dbOk = true;
     } catch {

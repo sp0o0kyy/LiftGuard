@@ -69,11 +69,11 @@ export async function getUserFromSessionToken(token: string): Promise<User | nul
 // обычным скриптом страницы сложнее. Для HTTPS включаются secure и межсайтовые настройки.
 export function setAuthCookie(req: Request, res: Response, token: string): void {
   const isHttps = req.secure || req.protocol === "https" || req.headers["x-forwarded-proto"] === "https";
-  const hostname = req.hostname || req.headers.host || "localhost";
   res.cookie(AUTH_COOKIE, token, {
     httpOnly: true,
-    secure: isHttps || !hostname.includes("localhost"),
-    sameSite: isHttps || !hostname.includes("localhost") ? "none" : "lax",
+    // На локальном HTTP cookie не должна получать Secure, иначе браузер её не отправит.
+    secure: Boolean(isHttps),
+    sameSite: isHttps ? "none" : "lax",
     path: "/",
     maxAge: SESSION_TTL_MS,
   });
@@ -81,11 +81,10 @@ export function setAuthCookie(req: Request, res: Response, token: string): void 
 
 export function clearAuthCookie(req: Request, res: Response): void {
   const isHttps = req.secure || req.protocol === "https" || req.headers["x-forwarded-proto"] === "https";
-  const hostname = req.hostname || req.headers.host || "localhost";
   res.clearCookie(AUTH_COOKIE, {
     httpOnly: true,
-    secure: isHttps || !hostname.includes("localhost"),
-    sameSite: isHttps || !hostname.includes("localhost") ? "none" : "lax",
+    secure: Boolean(isHttps),
+    sameSite: isHttps ? "none" : "lax",
     path: "/",
     maxAge: -1,
   });

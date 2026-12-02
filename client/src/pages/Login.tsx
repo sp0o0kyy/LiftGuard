@@ -30,7 +30,7 @@ export default function Login() {
     setError(null);
     setLoading(true);
     try {
-      const user = await login(identifier, password);
+      const user = await login(identifier.trim(), password);
       toast.success("Вход выполнен");
       // Роль берём из ответа сервера, а не из localStorage: это исключает
       // переход на устаревший маршрут и появление страницы 404.

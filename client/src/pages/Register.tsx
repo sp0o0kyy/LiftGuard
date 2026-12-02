@@ -27,9 +27,9 @@ export default function Register() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!name.trim()) return setError("Укажите имя");
-    if (!username.trim()) return setError("Укажите логин");
-    if (password.length < 4) return setError("Пароль не менее 4 символов");
+    if (name.trim().length < 2) return setError("Имя должно содержать не менее 2 символов");
+    if (username.trim().length < 3) return setError("Логин должен содержать не менее 3 символов");
+    if (password.length < 8) return setError("Пароль должен содержать не менее 8 символов");
     setLoading(true);
     try {
       await register({
@@ -41,7 +41,7 @@ export default function Register() {
         phone: phone.trim() ? phone.trim() : undefined,
       });
       toast.success("Регистрация успешна!");
-      navigate(role === "coach" ? "/coach/dashboard" : "/trainee/dashboard");
+      navigate(role === "coach" ? "/coach/dashboard" : "/trainee/workout/new");
     } catch (err: any) {
       setError(err?.message || "Ошибка регистрации");
     } finally {
@@ -148,6 +148,7 @@ export default function Register() {
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="ivan"
                 required
+                minLength={3}
                 pattern="^[a-zA-Z0-9_.-]+$"
               />
               <p className="text-[11px] text-muted-foreground">Латиница, цифры, дефис и точка</p>
@@ -189,6 +190,7 @@ export default function Register() {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 required
+                minLength={8}
               />
             </div>
 
