@@ -28,9 +28,10 @@ export default function WorkoutDetails() {
         <CardHeader><CardTitle>Алгоритмический вывод</CardTitle></CardHeader>
         <CardContent><p className="leading-7">{data.workout.analysisSummary || "Вывод для этой записи ещё формируется."}</p></CardContent>
       </Card>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card><CardContent className="p-4"><p className="text-sm text-muted-foreground">Самочувствие</p><p className="text-xl font-semibold">{data.workout.wellness}/10</p></CardContent></Card>
         <Card><CardContent className="p-4"><p className="text-sm text-muted-foreground">Сон</p><p className="text-xl font-semibold">{data.workout.sleepHours} ч</p></CardContent></Card>
+        <Card><CardContent className="p-4"><p className="text-sm text-muted-foreground">Длительность</p><p className="text-xl font-semibold">{data.workout.durationMinutes ?? "—"} мин</p></CardContent></Card>
         <Card><CardContent className="p-4"><p className="text-sm text-muted-foreground">Тоннаж</p><p className="text-xl font-semibold">{data.workout.totalVolume}</p></CardContent></Card>
       </div>
       <Card><CardHeader><CardTitle>Выполненная программа</CardTitle></CardHeader><CardContent className="space-y-3">
