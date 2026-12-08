@@ -1,12 +1,15 @@
 // Подробная карточка тренировки с алгоритмическим выводом и сообщением ученика.
 import { Link, useParams } from "wouter";
 import { trpc } from "@/lib/trpc";
+import { useAuthContext } from "@/contexts/AuthContext";
 import { AppLayout } from "@/components/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function WorkoutDetails() {
   const { id } = useParams<{ id: string }>();
+  const { user } = useAuthContext();
+  const backHref = user?.role === "coach" ? "/coach/dashboard" : "/trainee/workout/new";
   const workoutId = Number(id);
   const { data, isLoading, error } = trpc.trainee.getWorkout.useQuery(
     { workoutId },
@@ -35,7 +38,7 @@ export default function WorkoutDetails() {
       </CardContent></Card>
       <Card><CardHeader><CardTitle>Сообщение подопечного</CardTitle></CardHeader><CardContent><p className="whitespace-pre-wrap text-sm">{data.workout.notes || "Сообщение не добавлено."}</p></CardContent></Card>
       <p className="text-sm text-muted-foreground">Комментарии тренера к тренировке будут добавлены в следующем этапе.</p>
-      <Link href="/coach/dashboard" className="text-sm text-primary underline">Вернуться к списку тренировок</Link>
+      <Link href={backHref} className="text-sm text-primary underline">Вернуться назад</Link>
     </div>
   </AppLayout>;
 }
