@@ -110,6 +110,7 @@ export const workoutLogs = mysqlTable("workout_logs", {
   totalVolume: decimal("totalVolume", { precision: 9, scale: 2 }).default("0").notNull(),
   totalSets: int("totalSets").default(0).notNull(),
   totalReps: int("totalReps").default(0).notNull(),
+  analysisSummary: text("analysisSummary"), // Сохранённый алгоритмический вывод по тренировке.
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });

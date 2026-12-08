@@ -123,14 +123,17 @@ export default function BasicCoachDashboard() {
             <div className="space-y-3">
               <h2 className="text-base font-semibold">Последние тренировки</h2>
               {data.recentWorkouts.map(({ workout, trainee }) => (
-                <Card key={workout.id}>
+                <Link key={workout.id} href={`/workout/${workout.id}`} className="block transition hover:-translate-y-0.5 hover:shadow-md">
+                  <Card>
                   <CardContent className="p-4">
                     <p className="font-semibold">{workout.title}</p>
                     <p className="text-sm text-muted-foreground">
                       Ученик: {trainee.name || trainee.username} · {new Date(workout.workoutDate).toLocaleDateString("ru-RU")}
                     </p>
+                    <p className="mt-2 text-sm text-primary">Открыть тренировку и вывод →</p>
                   </CardContent>
-                </Card>
+                  </Card>
+                </Link>
               ))}
             </div>
           ) : (

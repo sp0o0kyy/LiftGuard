@@ -381,6 +381,69 @@ export function calculateWorkoutTotals(exercises: Exercise[]) {
   };
 }
 
+function formatNumber(value: number): string {
+  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(value);
+}
+
+function wellnessLabel(value: number): string {
+  if (value <= 3) return "низким";
+  if (value <= 6) return "средним";
+  if (value <= 8) return "хорошим";
+  return "очень хорошим";
+}
+
+function parseExercises(value: string): Exercise[] {
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Формирует короткий проверяемый вывод без медицинских утверждений. */
+export function buildWorkoutAnalysis(
+  current: { wellness: number; sleepHours: number; exercises: Exercise[]; totalVolume: number },
+  previous?: WorkoutLog
+): string {
+  const wellness = Number(current.wellness);
+  const sleep = Number(current.sleepHours);
+  const sleepText = sleep < 6 ? "недостаточным" : sleep < 7 ? "пограничным" : "достаточным ориентиром";
+  const base = `Самочувствие оценивается как ${wellnessLabel(wellness)} — ${formatNumber(wellness)} из 10, сон длился ${formatNumber(sleep)} ч. Сон отмечен как ${sleepText}.`;
+  if (!previous) return `Это первая сохранённая тренировка и исходная точка для дальнейшего сравнения. ${base}`;
+
+  const previousVolume = Number(previous.totalVolume);
+  const currentVolume = Number(current.totalVolume);
+  const volumeChange = previousVolume === 0 ? (currentVolume > 0 ? 100 : 0) : ((currentVolume - previousVolume) / previousVolume) * 100;
+  const previousExercises = parseExercises(previous.exercises);
+  const currentByName = new Map(current.exercises.map((exercise) => [exercise.name.trim().toLowerCase(), exercise]));
+  let strongestChange: { name: string; diff: number } | null = null;
+  for (const oldExercise of previousExercises) {
+    const nextExercise = currentByName.get(oldExercise.name.trim().toLowerCase());
+    if (!nextExercise) continue;
+    const oldMax = Math.max(0, ...oldExercise.sets.filter((set) => !set.isWarmup).map((set) => Number(set.weight) || 0));
+    const nextMax = Math.max(0, ...nextExercise.sets.filter((set) => !set.isWarmup).map((set) => Number(set.weight) || 0));
+    const diff = nextMax - oldMax;
+    if (!strongestChange || Math.abs(diff) > Math.abs(strongestChange.diff)) strongestChange = { name: nextExercise.name.trim(), diff };
+  }
+  const volumeSentence = Math.abs(volumeChange) < 5
+    ? "Тоннаж сохранился примерно на прежнем уровне."
+    : `Тоннаж ${volumeChange > 0 ? "увеличился" : "снизился"} на ${formatNumber(Math.abs(volumeChange))}%.`;
+  const exerciseSentence = strongestChange && Math.abs(strongestChange.diff) >= 0.1
+    ? ` Максимальный вес в упражнении «${strongestChange.name}» ${strongestChange.diff > 0 ? "вырос" : "снизился"} на ${formatNumber(Math.abs(strongestChange.diff))} кг.`
+    : "";
+  const negative = volumeChange < -5 && sleep < 6 && wellness <= 3;
+  const positive = volumeChange > 5 || (strongestChange?.diff ?? 0) > 0;
+  const conclusion = negative
+    ? "Результат следует обсудить с тренером и сопоставить с предыдущими тренировками."
+    : positive
+      ? "Динамика нагрузки положительная по сравнению с предыдущей записью."
+      : Math.abs(volumeChange) < 5
+        ? "Существенных изменений по сравнению с предыдущей записью не обнаружено."
+        : "Динамика нагрузки требует дополнительного наблюдения по следующим тренировкам.";
+  return `${volumeSentence}${exerciseSentence} ${base} ${conclusion}`;
+}
+
 export async function createWorkoutLog(data: {
   userId: number;
   workoutDate?: Date;
@@ -397,6 +460,11 @@ export async function createWorkoutLog(data: {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   const totals = calculateWorkoutTotals(data.exercises);
+  const previous = (await listWorkoutLogs(data.userId, 100))[0];
+  const analysisSummary = buildWorkoutAnalysis(
+    { wellness: data.wellness, sleepHours: data.sleepHours, exercises: data.exercises, totalVolume: totals.totalVolume },
+    previous
+  );
   const result = await db.insert(workoutLogs).values({
     userId: data.userId,
     workoutDate: data.workoutDate ?? new Date(),
@@ -412,6 +480,7 @@ export async function createWorkoutLog(data: {
     totalVolume: String(totals.totalVolume),
     totalSets: totals.totalSets,
     totalReps: totals.totalReps,
+    analysisSummary,
   });
   const id = (result as any)[0]?.insertId ?? Number((result as any).insertId);
   const created = await getWorkoutLog(id);
@@ -423,7 +492,17 @@ export async function getWorkoutLog(id: number): Promise<WorkoutLog | undefined>
   const db = await getDb();
   if (!db) return undefined;
   const rows = await db.select().from(workoutLogs).where(eq(workoutLogs.id, id)).limit(1);
-  return rows[0];
+  const workout = rows[0];
+  if (!workout) return undefined;
+  if (!workout.analysisSummary) {
+    const history = await listWorkoutLogs(workout.userId, 100);
+    const previous = history.find((item) => item.id !== workout.id && new Date(item.workoutDate).getTime() < new Date(workout.workoutDate).getTime());
+    workout.analysisSummary = buildWorkoutAnalysis(
+      { wellness: workout.wellness, sleepHours: Number(workout.sleepHours), exercises: parseExercises(workout.exercises), totalVolume: Number(workout.totalVolume) },
+      previous
+    );
+  }
+  return workout;
 }
 
 export async function listWorkoutLogs(userId: number, limit = 60, options?: { fromDate?: Date }): Promise<WorkoutLog[]> {

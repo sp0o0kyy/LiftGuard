@@ -8,6 +8,13 @@
       "when": 1794685416534,
       "tag": "0000_handy_thena",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796757068000,
+      "tag": "0001_add_analysis_summary",
+      "breakpoints": true
     }
   ]
 }
