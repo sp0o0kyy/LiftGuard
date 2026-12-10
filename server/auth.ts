@@ -30,6 +30,14 @@ export function verifyPassword(password: string, stored: string): boolean {
   }
 }
 
+// Полный объект пользователя нужен внутри сервера для проверки пароля,
+// но хеш никогда не должен попадать в JSON-ответ клиенту.
+export function toPublicUser(user: User | null | undefined): Omit<User, "passwordHash"> | null {
+  if (!user) return null;
+  const { passwordHash: _passwordHash, ...publicUser } = user;
+  return publicUser;
+}
+
 // После успешного входа создаём случайный токен сессии. В базе хранится токен,
 // его владелец и срок действия, поэтому сервер может проверить вход на каждом запросе.
 export async function createSession(userId: number): Promise<string> {
@@ -68,7 +76,7 @@ export async function getUserFromSessionToken(token: string): Promise<User | nul
 // Cookie недоступна JavaScript-коду браузера (httpOnly), поэтому украсть её
 // обычным скриптом страницы сложнее. Для HTTPS включаются secure и межсайтовые настройки.
 export function setAuthCookie(req: Request, res: Response, token: string): void {
-  const isHttps = req.secure || req.protocol === "https" || req.headers["x-forwarded-proto"] === "https";
+  const isHttps = req.secure || req.protocol === "https";
   res.cookie(AUTH_COOKIE, token, {
     httpOnly: true,
     // На локальном HTTP cookie не должна получать Secure, иначе браузер её не отправит.
@@ -80,7 +88,7 @@ export function setAuthCookie(req: Request, res: Response, token: string): void 
 }
 
 export function clearAuthCookie(req: Request, res: Response): void {
-  const isHttps = req.secure || req.protocol === "https" || req.headers["x-forwarded-proto"] === "https";
+  const isHttps = req.secure || req.protocol === "https";
   res.clearCookie(AUTH_COOKIE, {
     httpOnly: true,
     secure: Boolean(isHttps),

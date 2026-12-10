@@ -2,6 +2,7 @@
 // и единые расчёты итогов тренировки перед сохранением.
 
 import { eq, desc, and, gte, sql } from "drizzle-orm";
+import * as crypto from "node:crypto";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
   users,
@@ -161,11 +162,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
 export async function createCoachInviteCode(coachId: number, options?: { maxUses?: number; expiresInDays?: number }): Promise<CoachInviteCode> {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-  let suffix = "";
-  for (let i = 0; i < 4; i++) suffix += alphabet[Math.floor(Math.random() * alphabet.length)];
-  const num = Math.floor(100 + Math.random() * 900);
-  const code = `FP-${num}-${suffix}`;
+  const code = `FP-${crypto.randomInt(100, 1000)}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
   const expiresAt = options?.expiresInDays ? new Date(Date.now() + options.expiresInDays * 86400000) : null;
   const result = await db.insert(coachInviteCodes).values({
     coachId,
@@ -208,39 +205,42 @@ export async function linkCoachTrainee(params: { coachId: number; traineeId: num
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   if (params.coachId === params.traineeId) throw new Error("Coach and trainee cannot be the same user");
-  const existing = await db
-    .select()
-    .from(coachTrainees)
-    .where(and(eq(coachTrainees.coachId, params.coachId), eq(coachTrainees.traineeId, params.traineeId)))
-    .limit(1);
-  if (existing.length > 0) {
-    if (existing[0].status !== "active") {
-      await db.update(coachTrainees).set({ status: "active", linkedAt: new Date() }).where(eq(coachTrainees.id, existing[0].id));
-      return { ...existing[0], status: "active" as const };
+  const result = await db.transaction(async (tx) => {
+    const existing = await tx.select().from(coachTrainees)
+      .where(and(eq(coachTrainees.coachId, params.coachId), eq(coachTrainees.traineeId, params.traineeId))).limit(1);
+    if (existing.length > 0) {
+      if (existing[0].status !== "active") {
+        await tx.update(coachTrainees).set({ status: "active", linkedAt: new Date() }).where(eq(coachTrainees.id, existing[0].id));
+        return { insertId: existing[0].id, existing: { ...existing[0], status: "active" as const } };
+      }
+      return { insertId: existing[0].id, existing: existing[0] };
     }
-    return existing[0];
-  }
-  const result = await db.insert(coachTrainees).values({
-    coachId: params.coachId,
-    traineeId: params.traineeId,
-    status: "active",
-    inviteCodeUsed: params.inviteCode ?? null,
+    if (params.inviteCode) {
+      const claimed = await tx.update(coachInviteCodes)
+        .set({ usesCount: sql`${coachInviteCodes.usesCount} + 1` })
+        .where(and(
+          eq(coachInviteCodes.code, params.inviteCode.trim().toUpperCase()),
+          eq(coachInviteCodes.isActive, 1),
+          sql`(${coachInviteCodes.expiresAt} IS NULL OR ${coachInviteCodes.expiresAt} > NOW())`,
+          sql`(${coachInviteCodes.maxUses} IS NULL OR ${coachInviteCodes.usesCount} < ${coachInviteCodes.maxUses})`,
+        ));
+      const affectedRows = Number((claimed as any)[0]?.affectedRows ?? (claimed as any).affectedRows ?? 0);
+      if (affectedRows !== 1) throw new Error("Invite code is no longer available");
+    }
+    const insert = await tx.insert(coachTrainees).values({
+      coachId: params.coachId, traineeId: params.traineeId, status: "active", inviteCodeUsed: params.inviteCode ?? null,
+    });
+    return { insertId: (insert as any)[0]?.insertId ?? Number((insert as any).insertId) };
   });
-  if (params.inviteCode) {
-    await db
-      .update(coachInviteCodes)
-      .set({ usesCount: sql`${coachInviteCodes.usesCount} + 1` })
-      .where(eq(coachInviteCodes.code, params.inviteCode.trim().toUpperCase()));
-  }
-  const id = (result as any)[0]?.insertId ?? Number((result as any).insertId);
-  const rows = await db.select().from(coachTrainees).where(eq(coachTrainees.id, id)).limit(1);
+  if ((result as any).existing) return (result as any).existing;
+  const rows = await db.select().from(coachTrainees).where(eq(coachTrainees.id, (result as any).insertId)).limit(1);
   return rows[0];
 }
 
 export async function getCoachTrainees(coachId: number) {
   const db = await getDb();
   if (!db) return [];
-  const links = await db.select().from(coachTrainees).where(eq(coachTrainees.coachId, coachId)).orderBy(desc(coachTrainees.linkedAt));
+  const links = await db.select().from(coachTrainees).where(and(eq(coachTrainees.coachId, coachId), eq(coachTrainees.status, "active"))).orderBy(desc(coachTrainees.linkedAt));
   const results = [];
   for (const link of links) {
     const trainee = await getUserById(link.traineeId);
@@ -266,7 +266,7 @@ export async function getCoachTrainees(coachId: number) {
 export async function getTraineeCoaches(traineeId: number) {
   const db = await getDb();
   if (!db) return [];
-  const links = await db.select().from(coachTrainees).where(eq(coachTrainees.traineeId, traineeId)).orderBy(desc(coachTrainees.linkedAt));
+  const links = await db.select().from(coachTrainees).where(and(eq(coachTrainees.traineeId, traineeId), eq(coachTrainees.status, "active"))).orderBy(desc(coachTrainees.linkedAt));
   const results = [];
   for (const link of links) {
     const coach = await getUserById(link.coachId);
@@ -281,7 +281,7 @@ export async function isCoachOfTrainee(coachId: number, traineeId: number): Prom
   const rows = await db
     .select()
     .from(coachTrainees)
-    .where(and(eq(coachTrainees.coachId, coachId), eq(coachTrainees.traineeId, traineeId)))
+    .where(and(eq(coachTrainees.coachId, coachId), eq(coachTrainees.traineeId, traineeId), eq(coachTrainees.status, "active")))
     .limit(1);
   return rows.length > 0;
 }
@@ -369,9 +369,7 @@ export function calculateWorkoutTotals(exercises: Exercise[]) {
     for (const s of ex.sets || []) {
       totalSets += 1;
       totalReps += Number(s.reps) || 0;
-      if (!s.isWarmup) {
-        totalVolume += (Number(s.weight) || 0) * (Number(s.reps) || 0);
-      }
+      if (!s.isWarmup) totalVolume += (Number(s.weight) || 0) * (Number(s.reps) || 0);
     }
   }
   return {
@@ -386,10 +384,10 @@ function formatNumber(value: number): string {
 }
 
 function wellnessLabel(value: number): string {
-  if (value <= 3) return "низким";
-  if (value <= 6) return "средним";
-  if (value <= 8) return "хорошим";
-  return "очень хорошим";
+  if (value <= 3) return "низкое";
+  if (value <= 6) return "среднее";
+  if (value <= 8) return "хорошее";
+  return "очень хорошее";
 }
 
 function parseExercises(value: string): Exercise[] {
@@ -408,8 +406,8 @@ export function buildWorkoutAnalysis(
 ): string {
   const wellness = Number(current.wellness);
   const sleep = Number(current.sleepHours);
-  const sleepText = sleep < 6 ? "недостаточным" : sleep < 7 ? "пограничным" : "достаточным ориентиром";
-  const base = `Самочувствие оценивается как ${wellnessLabel(wellness)} — ${formatNumber(wellness)} из 10, сон длился ${formatNumber(sleep)} ч. Сон отмечен как ${sleepText}.`;
+  const sleepText = sleep < 6 ? "недостаточный" : sleep < 7 ? "пограничный" : "достаточный";
+  const base = `Самочувствие оценивается как ${wellnessLabel(wellness)} — ${formatNumber(wellness)} из 10, сон длился ${formatNumber(sleep)} ч. Сон оценивается как ${sleepText}.`;
   if (!previous) return `Это первая сохранённая тренировка и исходная точка для дальнейшего сравнения. ${base}`;
 
   const previousVolume = Number(previous.totalVolume);
@@ -417,29 +415,30 @@ export function buildWorkoutAnalysis(
   const volumeChange = previousVolume === 0 ? (currentVolume > 0 ? 100 : 0) : ((currentVolume - previousVolume) / previousVolume) * 100;
   const previousExercises = parseExercises(previous.exercises);
   const currentByName = new Map(current.exercises.map((exercise) => [exercise.name.trim().toLowerCase(), exercise]));
-  let strongestChange: { name: string; diff: number } | null = null;
+  let strongestChange: { name: string; diff: number; percent: number } | null = null;
   for (const oldExercise of previousExercises) {
     const nextExercise = currentByName.get(oldExercise.name.trim().toLowerCase());
     if (!nextExercise) continue;
     const oldMax = Math.max(0, ...oldExercise.sets.filter((set) => !set.isWarmup).map((set) => Number(set.weight) || 0));
     const nextMax = Math.max(0, ...nextExercise.sets.filter((set) => !set.isWarmup).map((set) => Number(set.weight) || 0));
     const diff = nextMax - oldMax;
-    if (!strongestChange || Math.abs(diff) > Math.abs(strongestChange.diff)) strongestChange = { name: nextExercise.name.trim(), diff };
+    const percent = oldMax > 0 ? (Math.abs(diff) / oldMax) * 100 : (nextMax > 0 ? 100 : 0);
+    if (!strongestChange || percent > strongestChange.percent) strongestChange = { name: nextExercise.name.trim(), diff, percent };
   }
   const volumeSentence = Math.abs(volumeChange) < 5
     ? "Тоннаж сохранился примерно на прежнем уровне."
     : `Тоннаж ${volumeChange > 0 ? "увеличился" : "снизился"} на ${formatNumber(Math.abs(volumeChange))}%.`;
-  const exerciseSentence = strongestChange && Math.abs(strongestChange.diff) >= 0.1
+  const exerciseSentence = strongestChange && strongestChange.percent >= 2.5
     ? ` Максимальный вес в упражнении «${strongestChange.name}» ${strongestChange.diff > 0 ? "вырос" : "снизился"} на ${formatNumber(Math.abs(strongestChange.diff))} кг.`
     : "";
   const negative = volumeChange < -5 && sleep < 6 && wellness <= 3;
-  const positive = volumeChange > 5 || (strongestChange?.diff ?? 0) > 0;
+  const positive = volumeChange > 5 || ((strongestChange?.percent ?? 0) >= 2.5 && (strongestChange?.diff ?? 0) > 0);
   const conclusion = negative
-    ? "Результат следует обсудить с тренером и сопоставить с предыдущими тренировками."
+    ? "Результат следует обсудить с тренером и сопоставить с предыдущими тренировками; нагрузку не следует автоматически увеличивать."
     : positive
-      ? "Динамика нагрузки положительная по сравнению с предыдущей записью."
+      ? "Динамика нагрузки положительная по сравнению с предыдущей записью; тренер может рассмотреть сохранение плана или постепенное увеличение нагрузки."
       : Math.abs(volumeChange) < 5
-        ? "Существенных изменений по сравнению с предыдущей записью не обнаружено."
+        ? "Существенных изменений по сравнению с предыдущей записью не обнаружено; программу можно продолжить без автоматического изменения."
         : "Динамика нагрузки требует дополнительного наблюдения по следующим тренировкам.";
   return `${volumeSentence}${exerciseSentence} ${base} ${conclusion}`;
 }
@@ -460,7 +459,7 @@ export async function createWorkoutLog(data: {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   const totals = calculateWorkoutTotals(data.exercises);
-  const previous = (await listWorkoutLogs(data.userId, 100))[0];
+  const previous = (await listWorkoutLogs(data.userId, 1, { beforeDate: data.workoutDate ?? new Date() }))[0];
   const analysisSummary = buildWorkoutAnalysis(
     { wellness: data.wellness, sleepHours: data.sleepHours, exercises: data.exercises, totalVolume: totals.totalVolume },
     previous
@@ -505,11 +504,12 @@ export async function getWorkoutLog(id: number): Promise<WorkoutLog | undefined>
   return workout;
 }
 
-export async function listWorkoutLogs(userId: number, limit = 60, options?: { fromDate?: Date }): Promise<WorkoutLog[]> {
+export async function listWorkoutLogs(userId: number, limit = 60, options?: { fromDate?: Date; beforeDate?: Date }): Promise<WorkoutLog[]> {
   const db = await getDb();
   if (!db) return [];
   const conds = [eq(workoutLogs.userId, userId)];
   if (options?.fromDate) conds.push(gte(workoutLogs.workoutDate, options.fromDate));
+  if (options?.beforeDate) conds.push(sql`${workoutLogs.workoutDate} < ${options.beforeDate}`);
   return db
     .select()
     .from(workoutLogs)

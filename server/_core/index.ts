@@ -11,12 +11,26 @@ import { serveStatic, setupVite } from "./vite";
 
 async function startServer() {
   const app = express();
+  app.set("trust proxy", process.env.TRUST_PROXY === "1" ? 1 : false);
   const server = createServer(app);
   // JSON ограничен 1 МБ: этого достаточно для записи тренировки и защищает
   // сервер от случайно слишком больших запросов.
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ limit: "1mb", extended: false }));
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+  app.use("/api/trpc", (req, res, next) => {
+    if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) return next();
+    const origin = req.get("origin");
+    if (!origin) return next();
+    try {
+      if (new URL(origin).origin !== `${req.protocol}://${req.get("host")}`) {
+        return res.status(403).json({ error: "Cross-site request rejected" });
+      }
+    } catch {
+      return res.status(400).json({ error: "Invalid request origin" });
+    }
+    return next();
+  });
   // Все процедуры приложения доступны через единый типизированный API tRPC.
   app.use(
     "/api/trpc",

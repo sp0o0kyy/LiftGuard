@@ -20,8 +20,8 @@ export const users = mysqlTable("users", {
   // Общие данные аккаунта; поле role определяет доступ к кабинету тренера или ученика.
   id: int("id").autoincrement().primaryKey(),
   openId: varchar("openId", { length: 64 }),
-  username: varchar("username", { length: 100 }),
-  email: varchar("email", { length: 320 }),
+  username: varchar("username", { length: 100 }).unique(),
+  email: varchar("email", { length: 320 }).unique(),
   passwordHash: varchar("passwordHash", { length: 255 }),
   name: text("name"),
   role: mysqlEnum("role", ["coach", "trainee", "admin"]).default("trainee").notNull(),

@@ -19,9 +19,12 @@ export default function BasicCoachDashboard() {
   const { data: trainees, isLoading: isTraineesLoading } = trpc.coach.listTrainees.useQuery();
   const [selectedTraineeId, setSelectedTraineeId] = useState<number | undefined>();
 
-  const firstTraineeId = trainees?.[0]?.trainee.id;
+  const availableTrainees = (trainees ?? []).filter(
+    (item): item is typeof item & { trainee: NonNullable<typeof item.trainee> } => item.trainee !== null
+  );
+  const firstTraineeId = availableTrainees[0]?.trainee.id;
   const activeTraineeId = selectedTraineeId ?? firstTraineeId;
-  const selectedTrainee = trainees?.find(
+  const selectedTrainee = availableTrainees.find(
     (item) => item.trainee.id === activeTraineeId
   )?.trainee;
 
@@ -79,7 +82,7 @@ export default function BasicCoachDashboard() {
                   onChange={(event) => setSelectedTraineeId(Number(event.target.value))}
                   className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                 >
-                  {trainees?.map((item) => (
+                  {availableTrainees.map((item) => (
                     <option key={item.trainee.id} value={item.trainee.id}>
                       {item.trainee.name || item.trainee.username}
                     </option>
@@ -128,7 +131,7 @@ export default function BasicCoachDashboard() {
                   <CardContent className="p-4">
                     <p className="font-semibold">{workout.title}</p>
                     <p className="text-sm text-muted-foreground">
-                      Ученик: {trainee.name || trainee.username} · {new Date(workout.workoutDate).toLocaleDateString("ru-RU")}
+                      Ученик: {trainee ? trainee.name || trainee.username : "профиль недоступен"} · {new Date(workout.workoutDate).toLocaleDateString("ru-RU")}
                     </p>
                     <p className="mt-2 text-sm text-primary">Открыть тренировку и вывод →</p>
                   </CardContent>

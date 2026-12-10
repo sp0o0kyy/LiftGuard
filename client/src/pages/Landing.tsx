@@ -10,7 +10,7 @@ import { BarChart3, LayoutDashboard, ClipboardCheck, ArrowRight, ShieldCheck } f
 
 export default function Landing() {
   const { isCoach, isAuthenticated } = useAuthContext();
-  const cabinetHref = isCoach ? "/coach/dashboard" : "/trainee/dashboard";
+  const cabinetHref = isCoach ? "/coach/dashboard" : "/trainee/workout/new";
 
   return (
     <main className="mx-auto max-w-5xl space-y-10 py-8 sm:py-14">
@@ -23,7 +23,7 @@ export default function Landing() {
           LiftGuard помогает видеть прогресс и восстановление
         </h1>
         <p className="mx-auto max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-          Ученик отправляет данные после тренировки: упражнения, веса, подходы, сон и самочувствие. LiftGuard сохраняет историю и строит понятные графики по numberвым показателям.
+          Ученик отправляет данные после тренировки: упражнения, веса, подходы, сон и самочувствие. LiftGuard сохраняет историю и строит понятные графики по числовым показателям.
         </p>
         <div className="flex flex-col justify-center gap-3 pt-2 sm:flex-row">
           {isAuthenticated ? (

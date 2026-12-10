@@ -20,6 +20,7 @@ import {
   extractAuthToken,
   setAuthCookie,
   clearAuthCookie,
+  toPublicUser,
 } from "./auth";
 import {
   createUser,
@@ -58,7 +59,7 @@ import { getDb } from "./db";
 // ================= РОУТЕР АВТОРИЗАЦИИ =================
 
 const authRouter = router({
-  me: publicProcedure.query((opts) => opts.ctx.user),
+  me: publicProcedure.query((opts) => toPublicUser(opts.ctx.user)),
 
   register: publicProcedure
     .input(
@@ -92,7 +93,7 @@ const authRouter = router({
       });
       const token = await createSession(user.id);
       setAuthCookie(ctx.req, ctx.res, token);
-      return { success: true, user, token };
+      return { success: true, user: toPublicUser(user) };
     }),
 
   login: publicProcedure
@@ -119,7 +120,7 @@ const authRouter = router({
       const token = await createSession(user.id);
       setAuthCookie(ctx.req, ctx.res, token);
       const fresh = await getUserById(user.id);
-      return { success: true, user: fresh || user, token };
+      return { success: true, user: toPublicUser(fresh || user) };
     }),
 
   logout: publicProcedure.mutation(async ({ ctx }) => {
@@ -145,7 +146,7 @@ const authRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const updated = await updateUser(ctx.user.id, input as any);
-      return updated;
+      return toPublicUser(updated);
     }),
 });
 
@@ -174,12 +175,16 @@ const coachRouter = router({
     return {
       totalTrainees: trainees.length,
       workoutsThisWeek,
-      recentWorkouts: recentWorkouts.slice(0, 10),
+      recentWorkouts: recentWorkouts.slice(0, 10).map((item) => ({
+        ...item,
+        trainee: toPublicUser(item.trainee),
+      })),
     };
   }),
 
   listTrainees: coachProcedure.query(async ({ ctx }) => {
-    return getCoachTrainees(ctx.user.id);
+    const trainees = await getCoachTrainees(ctx.user.id);
+    return trainees.map((item) => ({ ...item, trainee: toPublicUser(item.trainee) }));
   }),
 
   getTrainee: coachProcedure
@@ -192,7 +197,7 @@ const coachRouter = router({
       if (!trainee) throw new TRPCError({ code: "NOT_FOUND", message: "Ученик не найден" });
       const measurements = await listMeasurements(input.traineeId, 50);
       const workouts = await listWorkoutLogs(input.traineeId, 60);
-      return { trainee, measurements, workouts };
+      return { trainee: toPublicUser(trainee), measurements, workouts };
     }),
 
   getTraineeAnalytics: coachProcedure
@@ -235,9 +240,11 @@ const coachRouter = router({
           let vol = 0;
           let reps = 0;
           for (const s of ex.sets || []) {
-            if (!s.isWarmup && s.weight && s.weight > maxW) maxW = s.weight;
             reps += s.reps || 0;
-            vol += (s.weight || 0) * (s.reps || 0);
+            if (!s.isWarmup) {
+              if (s.weight && s.weight > maxW) maxW = s.weight;
+              vol += (s.weight || 0) * (s.reps || 0);
+            }
           }
           if (!progressSeries[key]) progressSeries[key] = [];
           progressSeries[key].push({ date: dateStr, weight: maxW, volume: vol, reps });
@@ -400,9 +407,9 @@ const traineeRouter = router({
     }),
 
   listWorkouts: traineeProcedure
-    .input(z.object({ limit: z.number().optional() }).optional())
+    .input(z.object({ limit: z.number().int().min(1).max(100).default(60) }).optional())
     .query(async ({ ctx, input }) => {
-      const ws = await listWorkoutLogs(ctx.user.id, input?.limit || 60);
+      const ws = await listWorkoutLogs(ctx.user.id, input?.limit ?? 60);
       return ws.map((workout) => ({ workout }));
     }),
 
@@ -420,7 +427,7 @@ const traineeRouter = router({
       const comments = await listWorkoutComments(workout.id);
       const comparison = await calculateWorkoutComparison(workout);
       const trainee = await getUserById(workout.userId);
-      return { workout, trainee: trainee || null, comments, comparison };
+      return { workout, trainee: toPublicUser(trainee), comments, comparison };
     }),
 
   deleteWorkout: traineeProcedure
@@ -447,11 +454,12 @@ const traineeRouter = router({
         traineeId: ctx.user.id,
         inviteCode: invite.code,
       });
-      return { success: true, coach, link };
+      return { success: true, coach: toPublicUser(coach), link };
     }),
 
   myCoaches: traineeProcedure.query(async ({ ctx }) => {
-    return getTraineeCoaches(ctx.user.id);
+    const coaches = await getTraineeCoaches(ctx.user.id);
+    return coaches.map((item) => ({ ...item, coach: toPublicUser(item.coach) }));
   }),
 
   listMeasurements: traineeProcedure.query(async ({ ctx }) => {
