@@ -23,6 +23,7 @@ export default function BasicWorkoutForm() {
   const [wellness, setWellness] = useState("7");
   const [sleepHours, setSleepHours] = useState("7");
   const [durationMinutes, setDurationMinutes] = useState("60");
+  const [bodyWeight, setBodyWeight] = useState("");
   const [notes, setNotes] = useState("");
   const [exercises, setExercises] = useState<ExerciseDraft[]>([
     { name: "Жим лёжа", sets: [defaultSet()] },
@@ -61,12 +62,17 @@ export default function BasicWorkoutForm() {
     const wellnessValue = Number(wellness);
     const sleepValue = Number(sleepHours);
     const durationValue = Number(durationMinutes);
+    const bodyWeightValue = bodyWeight.trim() ? Number(bodyWeight) : undefined;
     if (!normalizedTitle || !exercises.length || exercises.some((exercise) => !exercise.name.trim() || !exercise.sets.length)) {
       toast.error("Укажите название тренировки, упражнения и хотя бы один подход для каждого упражнения");
       return;
     }
     if (![wellnessValue, sleepValue, durationValue].every(Number.isFinite)) {
       toast.error("Проверьте числовые поля тренировки");
+      return;
+    }
+    if (bodyWeightValue !== undefined && (!Number.isFinite(bodyWeightValue) || bodyWeightValue < 20 || bodyWeightValue > 500)) {
+      toast.error("Вес тела должен быть от 20 до 500 кг");
       return;
     }
     if (wellnessValue < 1 || wellnessValue > 10 || sleepValue < 0 || sleepValue > 24) {
@@ -100,6 +106,7 @@ export default function BasicWorkoutForm() {
       wellness: wellnessValue,
       sleepHours: sleepValue,
       durationMinutes: durationValue,
+      bodyWeight: bodyWeightValue,
       notes: notes.trim() || undefined,
       exercises: normalizedExercises,
     });
@@ -109,10 +116,11 @@ export default function BasicWorkoutForm() {
     <div className="mx-auto max-w-2xl space-y-5">
       <form onSubmit={handleSubmit} className="space-y-5 rounded-2xl border p-5">
         <div className="space-y-2"><Label htmlFor="title">Название</Label><Input id="title" value={title} onChange={e => setTitle(e.target.value)} maxLength={120} required /></div>
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-4">
           <div className="space-y-2"><Label htmlFor="wellness">Самочувствие (1–10)</Label><Input id="wellness" type="number" min="1" max="10" value={wellness} onChange={e => setWellness(e.target.value)} required /></div>
           <div className="space-y-2"><Label htmlFor="sleep">Сон, часов</Label><Input id="sleep" type="number" min="0" max="24" step="0.1" value={sleepHours} onChange={e => setSleepHours(e.target.value)} required /></div>
           <div className="space-y-2"><Label htmlFor="duration">Длительность, мин</Label><Input id="duration" type="number" min="1" max="1440" value={durationMinutes} onChange={e => setDurationMinutes(e.target.value)} required /></div>
+          <div className="space-y-2"><Label htmlFor="bodyWeight">Вес тела, кг</Label><Input id="bodyWeight" type="number" min="20" max="500" step="0.1" value={bodyWeight} onChange={e => setBodyWeight(e.target.value)} placeholder="Необязательно" /></div>
         </div>
         <div className="space-y-4 rounded-xl bg-muted/50 p-4">
           <div className="flex items-center justify-between gap-3"><h2 className="font-semibold">Выполненная программа</h2><Button type="button" variant="outline" size="sm" onClick={() => setExercises((current) => [...current, emptyExercise()])}>Добавить упражнение</Button></div>
