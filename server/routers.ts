@@ -359,8 +359,8 @@ const traineeRouter = router({
       z.object({
         workoutDate: z.date().optional(),
         title: z.string().trim().min(1).max(120),
-        wellness: z.number().min(1).max(10),
-        sleepHours: z.number().min(0).max(24),
+        wellness: z.number().int().min(1).max(10),
+        sleepHours: z.number().min(0).max(24).multipleOf(0.1),
         bodyWeight: z.number().min(20).max(500).nullable().optional(),
         notes: z.string().max(5000).optional(),
         energyLevel: z.number().min(1).max(10).optional(),
@@ -374,7 +374,7 @@ const traineeRouter = router({
             sets: z.array(
               z.object({
                 set: z.number().int().min(1).max(100),
-                weight: z.number().min(0).max(2000),
+                weight: z.number().min(0).max(2000).multipleOf(0.1),
                 reps: z.number().int().min(1).max(1000),
                 isWarmup: z.boolean().optional(),
               })

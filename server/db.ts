@@ -399,48 +399,74 @@ function parseExercises(value: string): Exercise[] {
   }
 }
 
-/** Формирует короткий проверяемый вывод без медицинских утверждений. */
+/** Сводка рабочих подходов. Повторяющиеся названия объединяются. */
+function workingProfile(exercises: Exercise[]) {
+  const profile = new Map<string, { name: string; count: number; max: number }>();
+  for (const ex of exercises) {
+    if (typeof ex?.name !== "string" || !ex.name.trim() || !Array.isArray(ex.sets)) return null;
+    const name = ex.name.trim().replace(/\s+/g, " ");
+    const key = name.toLowerCase();
+    const entry = profile.get(key) ?? { name, count: 0, max: 0 };
+    for (const set of ex.sets) {
+      if (!set || !Number.isFinite(set.weight) || set.weight < 0 ||
+          !Number.isInteger(set.reps) || set.reps < 1) return null;
+      if (set.isWarmup) continue;
+      entry.count++;
+      entry.max = Math.max(entry.max, set.weight);
+    }
+    if (entry.count) profile.set(key, entry);
+  }
+  return profile;
+}
+
 export function buildWorkoutAnalysis(
   current: { wellness: number; sleepHours: number; exercises: Exercise[]; totalVolume: number },
   previous?: WorkoutLog
 ): string {
-  const wellness = Number(current.wellness);
-  const sleep = Number(current.sleepHours);
-  const sleepText = sleep < 6 ? "недостаточный" : sleep < 7 ? "пограничный" : "достаточный";
-  const base = `Самочувствие оценивается как ${wellnessLabel(wellness)} — ${formatNumber(wellness)} из 10, сон длился ${formatNumber(sleep)} ч. Сон оценивается как ${sleepText}.`;
+  const { wellness, sleepHours: sleep } = current;
+  const band = sleep < 6 ? "менее 6 ч" : sleep < 7 ? "6–6,9 ч" : "от 7 ч";
+  const base = `Самочувствие ${wellnessLabel(wellness)} (${wellness} из 10). Сон — ${formatNumber(sleep)} ч (диапазон ${band}).`;
   if (!previous) return `Это первая сохранённая тренировка и исходная точка для дальнейшего сравнения. ${base}`;
 
-  const previousVolume = Number(previous.totalVolume);
-  const currentVolume = Number(current.totalVolume);
-  const volumeChange = previousVolume === 0 ? (currentVolume > 0 ? 100 : 0) : ((currentVolume - previousVolume) / previousVolume) * 100;
-  const previousExercises = parseExercises(previous.exercises);
-  const currentByName = new Map(current.exercises.map((exercise) => [exercise.name.trim().toLowerCase(), exercise]));
-  let strongestChange: { name: string; diff: number; percent: number } | null = null;
-  for (const oldExercise of previousExercises) {
-    const nextExercise = currentByName.get(oldExercise.name.trim().toLowerCase());
-    if (!nextExercise) continue;
-    const oldMax = Math.max(0, ...oldExercise.sets.filter((set) => !set.isWarmup).map((set) => Number(set.weight) || 0));
-    const nextMax = Math.max(0, ...nextExercise.sets.filter((set) => !set.isWarmup).map((set) => Number(set.weight) || 0));
-    const diff = nextMax - oldMax;
-    const percent = oldMax > 0 ? (Math.abs(diff) / oldMax) * 100 : (nextMax > 0 ? 100 : 0);
-    if (!strongestChange || percent > strongestChange.percent) strongestChange = { name: nextExercise.name.trim(), diff, percent };
+  const prev = Number(previous.totalVolume);
+  const old = workingProfile(parseExercises(previous.exercises));
+  const now = workingProfile(current.exercises);
+  if (!(prev > 0) || !(current.totalVolume > 0) || !old?.size || !now?.size) {
+    return `Недостаточно данных для сравнения. Проверьте рабочие подходы и тоннаж обеих записей. ${base}`;
   }
-  const volumeSentence = Math.abs(volumeChange) < 5
-    ? "Тоннаж сохранился примерно на прежнем уровне."
-    : `Тоннаж ${volumeChange > 0 ? "увеличился" : "снизился"} на ${formatNumber(Math.abs(volumeChange))}%.`;
-  const exerciseSentence = strongestChange && strongestChange.percent >= 2.5
-    ? ` Максимальный вес в упражнении «${strongestChange.name}» ${strongestChange.diff > 0 ? "вырос" : "снизился"} на ${formatNumber(Math.abs(strongestChange.diff))} кг.`
-    : "";
-  const negative = volumeChange < -5 && sleep < 6 && wellness <= 3;
-  const positive = volumeChange > 5 || ((strongestChange?.percent ?? 0) >= 2.5 && (strongestChange?.diff ?? 0) > 0);
-  const conclusion = negative
-    ? "Результат следует обсудить с тренером и сопоставить с предыдущими тренировками; нагрузку не следует автоматически увеличивать."
-    : positive
-      ? "Динамика нагрузки положительная по сравнению с предыдущей записью; тренер может рассмотреть сохранение плана или постепенное увеличение нагрузки."
-      : Math.abs(volumeChange) < 5
-        ? "Существенных изменений по сравнению с предыдущей записью не обнаружено; программу можно продолжить без автоматического изменения."
-        : "Динамика нагрузки требует дополнительного наблюдения по следующим тренировкам.";
-  return `${volumeSentence}${exerciseSentence} ${base} ${conclusion}`;
+  if (old.size !== now.size || [...old].some(([key, ex]) => now.get(key)?.count !== ex.count)) {
+    return `Состав упражнений или число рабочих подходов изменились. Сравнение пропущено. ${base}`;
+  }
+  const dv = 100 * (current.totalVolume - prev) / prev;
+  // Граница 5% входит в нейтральную зону. Учитываем погрешность двоичной арифметики.
+  const eps = 1e-8;
+  const up = dv > 5 + eps;
+  const down = dv < -5 - eps;
+  const volume = up || down
+    ? `Тоннаж ${up ? "увеличился" : "снизился"} на ${formatNumber(Math.abs(dv))}%.`
+    : "Изменение тоннажа в пределах ±5%.";
+  let rises = up;
+  let falls = down;
+  const signals: string[] = [];
+  for (const [key, ex] of now) {
+    const before = old.get(key)!.max;
+    if (!before || !ex.max) return `Недостаточно данных для сравнения рабочих весов. ${base}`;
+    const delta = ex.max - before;
+    if (100 * Math.abs(delta) / before < 2.5 - eps) continue;
+    rises ||= delta > 0;
+    falls ||= delta < 0;
+    signals.push(`Максимальный вес в упражнении «${ex.name}» ${delta > 0 ? "вырос" : "снизился"} на ${formatNumber(Math.abs(delta))} кг.`);
+  }
+  const conclusion = down && sleep < 6 && wellness <= 3
+    ? "Результат следует обсудить с тренером. Нагрузку не следует автоматически увеличивать."
+    : (rises && falls) || sleep < 6 || wellness <= 3
+      ? "Показатели требуют уточнения. Обсудите с тренером план занятия и самочувствие."
+      : rises
+        ? "Динамика нагрузки положительная по сравнению с предыдущей записью. Решение о дальнейшей нагрузке принимает тренер."
+        : falls
+          ? "Нагрузка снизилась. Сопоставьте результат с планом занятия."
+          : "Существенных изменений нагрузки не обнаружено. Наблюдение продолжается без автоматического изменения программы.";
+  return [volume, ...signals, base, conclusion].join(" ");
 }
 
 export async function createWorkoutLog(data: {
